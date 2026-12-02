@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesa de Som</title>
+<style>
+  :root {
+    --bg: #1b1f3b;
+    --panel: #262b52;
+    --text: #f5f1e8;
+    --muted: #9aa0c8;
+    --c1: #ff5d73; --c2: #ffb703; --c3: #2ec4b6; --c4: #6c8cff; --c5: #b66cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 24px 16px 48px;
+    background: var(--bg); color: var(--text);
+    font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: clamp(2rem, 7vw, 3.2rem); margin: 0 0 4px; letter-spacing: -0.5px; }
+  p.sub { margin: 0 0 24px; color: var(--muted); }
+  h2 { font-size: 1.1rem; margin: 28px 0 10px; color: var(--muted); font-weight: 600; }
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  button {
+    font: inherit; font-weight: 700; color: #151833; border: 0; cursor: pointer;
+    border-radius: 14px; padding: 22px 8px; background: var(--c);
+    box-shadow: 0 5px 0 rgba(0,0,0,.35);
+    transition: transform .06s, box-shadow .06s;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  button:active, button.on { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0,0,0,.35); }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  button small { display: block; font-weight: 400; opacity: .7; margin-top: 4px; }
+  .effects button { padding: 28px 8px; }
+  .vol { display: flex; align-items: center; gap: 12px; margin-top: 28px; background: var(--panel); padding: 12px 16px; border-radius: 12px; }
+  .vol input { flex: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mesa de Som</h1>
+  <p class="sub">Toque num botão ou use o teclado.</p>
+
+  <h2>Notas</h2>
+  <div class="grid" id="notas"></div>
+
+  <h2>Efeitos</h2>
+  <div class="grid effects" id="efeitos"></div>
+
+  <label class="vol">Volume
+    <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7">
+  </label>
+</main>
+
+<script>
+let ctx, master;
+function iniciar() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain();
+    master.gain.value = document.getElementById('vol').value;
+    master.connect(ctx.destination);
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+}
+document.getElementById('vol').addEventListener('input', e => {
+  if (master) master.gain.value = e.target.value;
+});
+
+// ---------- geradores de som ----------
+function tom(freq, dur = 0.7, tipo = 'triangle') {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = tipo; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.6, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + dur);
+}
+
+function ruido(dur, filtroTipo, filtroFreq, inicio = 0, volume = 0.5) {
+  const t = ctx.currentTime + inicio;
+  const buf = ctx.createBuffer(1, Math.max(1, ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = filtroTipo; f.frequency.value = filtroFreq;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(volume, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f).connect(g).connect(master);
+  src.start(t);
+}
+
+function varrer(de, ate, dur, tipo = 'sawtooth') {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = tipo;
+  o.frequency.setValueAtTime(de, t);
+  o.frequency.exponentialRampToValueAtTime(ate, t + dur);
+  g.gain.setValueAtTime(0.5, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + dur);
+}
+
+// toca sons/<nome>.mp3; se o arquivo não existir, usa o som sintetizado
+function meme(nome, reserva) {
+  const a = new Audio(`sons/${nome}.mp3`);
+  a.volume = master.gain.value;
+  a.play().catch(reserva);
+}
+
+// imitação do "FAHH" (só entra se não houver sons/fahh.mp3)
+function fahhSintetico() {
+  const t = ctx.currentTime, dur = 0.9;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(330, t);
+  o.frequency.linearRampToValueAtTime(380, t + 0.15);
+  o.frequency.exponentialRampToValueAtTime(260, t + dur);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.9, t + 0.04);
+  g.gain.setValueAtTime(0.9, t + 0.5);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  [800, 1250].forEach(f => {
+    const b = ctx.createBiquadFilter();
+    b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 3;
+    o.connect(b).connect(g);
+  });
+  g.connect(master);
+  o.start(t); o.stop(t + dur);
+}
+
+// ---------- lista de botões ----------
+const notas = [
+  ['Dó', 261.63, '--c1'], ['Ré', 293.66, '--c2'], ['Mi', 329.63, '--c3'],
+  ['Fá', 349.23, '--c4'], ['Sol', 392.00, '--c5'], ['Lá', 440.00, '--c1'],
+  ['Si', 493.88, '--c2'], ['Dó', 523.25, '--c3'],
+];
+const teclasNotas = ['a','s','d','f','g','h','j','k'];
+
+const efeitos = [
+  ['🗣️ FAHH', '--c1', () => meme('fahh', fahhSintetico)],
+  ['😏 Tá gostando, né?', '--c5', () => meme('ta-gostando-ne', () => {})],
+  ['👏 Aplauso', '--c2', () => { for (let i = 0; i < 28; i++) ruido(0.08, 'bandpass', 1800 + Math.random() * 2500, i * 0.06 + Math.random() * 0.05, 0.5); ruido(1.6, 'highpass', 1500, 0, 0.18); }],
+  ['🥁 Bumbo', '--c1', () => varrer(150, 40, 0.4, 'sine')],
+  ['🪘 Caixa', '--c3', () => { ruido(0.2, 'highpass', 1500, 0, 0.6); tom(190, 0.12, 'triangle'); }],
+  ['🎺 Fanfarra', '--c4', () => { [523, 659, 784].forEach((f, i) => setTimeout(() => tom(f, 0.35, 'sawtooth'), i * 130)); setTimeout(() => tom(1046, 0.8, 'sawtooth'), 420); }],
+  ['😮 Uuuh', '--c5', () => varrer(700, 120, 0.9, 'sine')],
+  ['🚨 Sirene', '--c1', () => { varrer(500, 1000, 0.5, 'square'); setTimeout(() => varrer(1000, 500, 0.5, 'square'), 500); }],
+  ['✨ Moeda', '--c2', () => { tom(988, 0.08, 'square'); setTimeout(() => tom(1319, 0.5, 'square'), 90); }],
+  ['😂 Piada', '--c3', () => { tom(300, 0.15, 'square'); setTimeout(() => tom(200, 0.15, 'square'), 180); setTimeout(() => ruido(0.5, 'lowpass', 600, 0, 0.7), 360); setTimeout(() => varrer(180, 60, 0.6), 360); }],
+];
+const teclasEfeitos = ['1','2','3','4','5','6','7','8','9','0'];
+
+function criar(container, lista, teclas, tocar) {
+  lista.forEach((item, i) => {
+    const b = document.createElement('button');
+    const cor = item[2] || item[1];
+    b.style.setProperty('--c', `var(${cor})`);
+    b.innerHTML = `${item[0]}<small>${teclas[i]}</small>`;
+    const acao = () => {
+      iniciar(); tocar(item);
+      b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 120);
+    };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); acao(); });
+    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acao(); } });
+    b._acao = acao; b._tecla = teclas[i];
+    container.appendChild(b);
+  });
+}
+
+criar(document.getElementById('notas'), notas, teclasNotas, n => tom(n[1]));
+criar(document.getElementById('efeitos'), efeitos, teclasEfeitos, e => e[2]());
+
+// atalhos de teclado
+document.addEventListener('keydown', e => {
+  if (e.repeat || e.target.tagName === 'INPUT') return;
+  const b = [...document.querySelectorAll('button')].find(x => x._tecla === e.key.toLowerCase());
+  if (b) b._acao();
+});
+</script>
+</body>
+</html>
